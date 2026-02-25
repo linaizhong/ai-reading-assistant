@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>AI Reading Assistant</title>
+
+  <!-- Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;1,9..40,300&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+  <!-- marked.js (Markdown) — jsdelivr is whitelisted in manifest CSP -->
+  <script src="lib/marked.min.js"></script>
+
+  <!-- Mermaid (diagrams) -->
+  <script src="lib/mermaid.min.js"></script>
+
+  <!-- MathJax config is set in mathjax-config.js (no inline scripts allowed in MV3) -->
+  <script src="lib/mathjax-config.js"></script>
+  <script id="MathJax-script" async src="lib/mathjax.min.js"></script>
+
+  <link rel="stylesheet" href="sidepanel.css" />
+</head>
+<body>
+
+  <!-- HEADER -->
+  <header class="header">
+    <div class="header-top">
+      <div class="logo">
+        <div class="logo-icon">✦</div>
+        <span class="logo-text">AI Assistant</span>
+      </div>
+      <div class="header-actions">
+        <div class="export-wrap" id="exportWrap">
+          <button class="icon-btn" id="exportBtn" title="Export conversation">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="7 10 12 15 17 10"/>
+              <line x1="12" y1="15" x2="12" y2="3"/>
+            </svg>
+          </button>
+          <div class="export-menu hidden" id="exportMenu">
+            <button class="export-opt" data-fmt="md">&#128196; Markdown</button>
+            <button class="export-opt" data-fmt="html">&#127760; HTML</button>
+          </div>
+        </div>
+        <button class="icon-btn" id="clearBtn" title="Clear conversation">⟳</button>
+        <button class="icon-btn" id="settingsToggle" title="Settings">⚙</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- SETTINGS PANEL -->
+  <section class="settings-panel hidden" id="settingsPanel">
+    <h2 class="settings-title">Configuration</h2>
+
+    <div class="field-group">
+      <label>LLM Provider</label>
+      <select id="llmProvider">
+        <option value="openai">OpenAI (ChatGPT)</option>
+        <option value="anthropic">Anthropic (Claude)</option>
+        <option value="ollama">Local — Ollama</option>
+        <option value="openai-compatible">OpenAI-Compatible (custom)</option>
+      </select>
+    </div>
+
+    <div class="field-group" id="apiKeyGroup">
+      <label>API Key</label>
+      <div class="input-row">
+        <input type="password" id="apiKey" placeholder="sk-..." />
+        <button class="eye-btn" id="toggleKey">👁</button>
+      </div>
+    </div>
+
+    <div class="field-group" id="modelGroup">
+      <label>Model</label>
+      <input type="text" id="modelName" placeholder="e.g. gpt-4o, claude-sonnet-4-6" />
+    </div>
+
+    <div class="field-group" id="endpointGroup">
+      <label>API Endpoint</label>
+      <input type="text" id="apiEndpoint" placeholder="http://localhost:11434/api/chat" />
+    </div>
+
+    <div class="field-group" id="translateGroup">
+      <label>Default Translation Language</label>
+      <input type="text" id="translateLang" placeholder="e.g. Spanish, French, Japanese" value="Spanish" />
+    </div>
+
+    <button class="save-btn" id="saveSettings">Save Settings</button>
+    <div class="save-feedback hidden" id="saveFeedback">✓ Saved!</div>
+  </section>
+
+  <!-- CHAT THREAD -->
+  <main class="chat-thread" id="chatThread">
+    <div class="empty-state" id="emptyState">
+      <div class="empty-icon">◈</div>
+      <p class="empty-title">Ready to assist</p>
+      <p class="empty-hint">Right-click highlighted text on any page, or type a question below.</p>
+      <div class="shortcut-chips">
+        <span class="chip">📖 Explain</span>
+        <span class="chip">🌐 Translate</span>
+        <span class="chip">💬 Custom Q</span>
+      </div>
+      <div class="render-badges">
+        <span class="badge">Markdown</span>
+        <span class="badge">MathJax</span>
+        <span class="badge">Mermaid</span>
+      </div>
+    </div>
+    <div id="messagesContainer"></div>
+  </main>
+
+  <!-- BOTTOM INPUT BAR -->
+  <footer class="input-bar">
+    <div class="input-wrap">
+      <textarea
+        id="userInput"
+        class="user-input"
+        placeholder="Ask a follow-up or a new question…"
+        rows="1"
+      ></textarea>
+      <button class="send-btn" id="sendBtn" title="Send (Enter)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="22" y1="2" x2="11" y2="13"></line>
+          <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+        </svg>
+      </button>
+    </div>
+    <div class="input-hint">Enter to send · Shift+Enter for new line</div>
+  </footer>
+
+  <script src="sidepanel.js"></script>
+</body>
+</html>

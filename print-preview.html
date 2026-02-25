@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Print Preview</title>
+  <style>
+    body { margin: 0; padding: 0; background: #fff; }
+    #loading {
+      display: flex; align-items: center; justify-content: center;
+      height: 100vh; font-family: sans-serif; font-size: 15px; color: #888;
+      gap: 10px;
+    }
+    .spinner {
+      width: 20px; height: 20px; border: 2px solid #ddd;
+      border-top-color: #c8a97e; border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div id="loading">
+    <div class="spinner"></div>
+    <span>Preparing PDF…</span>
+  </div>
+  <script>
+    // Read the HTML stored by the side panel and write it into this page
+    chrome.storage.session.get('printHtml', ({ printHtml }) => {
+      if (!printHtml) {
+        document.getElementById('loading').textContent = 'Error: No content to print.';
+        return;
+      }
+      // Replace this page's content entirely with the print-ready HTML
+      document.open();
+      document.write(printHtml);
+      document.close();
+    });
+  </script>
+</body>
+</html>
