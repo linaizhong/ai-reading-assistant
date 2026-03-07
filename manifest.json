@@ -1,16 +1,13 @@
 {
   "manifest_version": 3,
   "name": "AI Reading Assistant",
-  "version": "1.1.0",
+  "version": "1.1.2",
   "description": "Highlight text on any page and analyze it with your preferred LLM via the side panel.",
   "permissions": [
     "activeTab",
-    "clipboardRead",
     "contextMenus",
-    "scripting",
     "sidePanel",
-    "storage",
-    "tabs"
+    "storage"
   ],
   "host_permissions": [
     "<all_urls>"

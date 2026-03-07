@@ -1,4 +1,21 @@
-// sidepanel.js — Markdown + Math (KaTeX) + Mermaid + Streaming
+// sidepanel.js — Markdown + Math (MathJax) + Mermaid + Streaming
+
+// ── LOAD BUNDLED LIB SOURCES FOR SELF-CONTAINED HTML EXPORT ──────────────────
+// Fetch the already-loaded local library files as raw text so they can be
+// inlined into exported HTML files — avoiding any CDN/remote-code references
+// in exported files (MV3 compliance — Blue Argon violation fix).
+(async () => {
+  try {
+    const [mermaidRes, mathJaxRes] = await Promise.all([
+      fetch(chrome.runtime.getURL('lib/mermaid.min.js')),
+      fetch(chrome.runtime.getURL('lib/mathjax.min.js'))
+    ]);
+    window._mermaidSrc = await mermaidRes.text();
+    window._mathJaxSrc = await mathJaxRes.text();
+  } catch (e) {
+    console.warn('Could not preload lib sources for HTML export:', e);
+  }
+})();
 
 // ── DOM REFS ──────────────────────────────────────────────────────────────────
 const settingsToggle     = document.getElementById('settingsToggle');
@@ -221,7 +238,7 @@ function updateSettingsUI() {
   apiKeyGroup.classList.toggle('hidden', provider === 'ollama');
   endpointGroup.classList.toggle('hidden', provider !== 'ollama' && provider !== 'openai-compatible');
   const placeholders = {
-    openai: 'gpt-4o', anthropic: 'claude-sonnet-4-6',
+    openai: 'gpt-4o', anthropic: 'claude-sonnet-4-6-20250514',
     ollama: 'llama3', 'openai-compatible': 'your-model-name'
   };
   modelNameInput.placeholder = `e.g. ${placeholders[provider]}`;
@@ -345,8 +362,10 @@ function exportAsHtml() {
     '<meta charset="UTF-8">',
     '<meta name="viewport" content="width=device-width,initial-scale=1.0">',
     '<title>AI Conversation - ' + dateStr + '</title>',
-    '<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js" id="MathJax-script" async><\/script>',
-    '<script src="https://cdn.jsdelivr.net/npm/mermaid@10.6.1/dist/mermaid.min.js"><\/script>',
+    // Inline the bundled library content so the exported HTML is fully self-contained
+    // and no remote code is fetched at runtime (MV3 compliance).
+    '<script>' + (window._mermaidSrc  || '/* mermaid unavailable */') + '<\/script>',
+    '<script>' + (window._mathJaxSrc  || '/* MathJax unavailable */') + '<\/script>',
     '<script>window.MathJax={tex:{inlineMath:[["$","$"],["\\(","\\)"]],displayMath:[["$$","$$"],["\\[","\\]"]],processEscapes:true},startup:{typeset:true}};window.addEventListener("load",()=>{if(window.mermaid)mermaid.initialize({startOnLoad:true,theme:"default"});});<\/script>',
     '<style>',
     '*,*::before,*::after{box-sizing:border-box}',
@@ -382,15 +401,51 @@ function exportAsHtml() {
 }
 
 
-// ── CONTEXT MENU TRIGGER ──────────────────────────────────────────────────────
+// ── MESSAGE LISTENER — context menu + learn prompt ───────────────────────────
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+
   if (message.type === 'PROCESS_SELECTION') {
-    // Send response immediately so background.js stops retrying
+    // Right-click context menu action
     sendResponse({ received: true });
     handleContextSelection(message.action, message.text);
   }
-  return true; // keep channel open for sendResponse
+
+  if (message.type === 'LEARN_PROMPT') {
+    // Triggered by "Learn from AI Reading Assistant" button in HTML learning page
+    sendResponse({ received: true });
+    handleLearnPrompt(message.prompt);
+  }
+
+  return true;
 });
+
+// ── HANDLE LEARN PROMPT ───────────────────────────────────────────────────────
+// Debounce — ignore duplicate messages within 2 seconds
+let lastLearnTime = 0;
+
+function handleLearnPrompt(prompt) {
+  const now = Date.now();
+  if (now - lastLearnTime < 2000) return;
+  lastLearnTime = now;
+
+  if (abortController) { abortController.abort(); abortController = null; }
+
+  // Reset conversation for a clean session
+  conversationHistory = [];
+  currentContext = null;
+  messagesContainer.innerHTML = '';
+  emptyState.classList.add('hidden');
+
+  // Display the prompt as a user bubble (truncated for display)
+  const displayText = prompt.length > 120 ? prompt.slice(0, 120) + '…' : prompt;
+  addUserBubble(displayText);
+
+  // Push the full prompt into history (not truncated — LLM gets the full text)
+  conversationHistory.push({ role: 'user', content: prompt });
+
+  const { bodyEl, rawEl, stopBtnEl, copyBtnEl } = addAiBubble('AI Response');
+  streamResponse(bodyEl, rawEl, stopBtnEl, copyBtnEl);
+}
 
 // Timestamp of last context action — ignore duplicate messages within 2s
 let lastContextTime = 0;
@@ -416,8 +471,8 @@ function handleContextSelection(action, text) {
   addContextSnippet(text, label);
   conversationHistory.push({ role: 'user', content: prompt });
 
-  const { bodyEl, rawEl, stopBtnEl } = addAiBubble(label + ' response');
-  streamResponse(bodyEl, rawEl, stopBtnEl);
+  const { bodyEl, rawEl, stopBtnEl, copyBtnEl } = addAiBubble(label + ' response');
+  streamResponse(bodyEl, rawEl, stopBtnEl, copyBtnEl);
 }
 
 // ── USER INPUT BAR ────────────────────────────────────────────────────────────
@@ -442,8 +497,8 @@ function submitUserMessage() {
   addUserBubble(text);
   conversationHistory.push({ role: 'user', content: fullPrompt });
 
-  const { bodyEl, rawEl, stopBtnEl } = addAiBubble('Response');
-  streamResponse(bodyEl, rawEl, stopBtnEl);
+  const { bodyEl, rawEl, stopBtnEl, copyBtnEl } = addAiBubble('Response');
+  streamResponse(bodyEl, rawEl, stopBtnEl, copyBtnEl);
 }
 
 function autoResize() {
@@ -484,13 +539,13 @@ function addAiBubble(label) {
   bubble.innerHTML = `
     <div class="msg-ai-header">
       <span class="msg-ai-label">${escapeHtml(label)}</span>
-      <div class="msg-ai-actions">
-        <button class="stop-btn" id="stop-${uid}" title="Stop">◼ Stop</button>
-        <button class="copy-btn" id="copy-${uid}" title="Copy">⧉ Copy</button>
-      </div>
     </div>
     <div class="msg-spinner"><div class="spinner"></div><span>Thinking…</span></div>
-    <div class="msg-ai-body streaming" id="body-${uid}"></div>`;
+    <div class="msg-ai-body streaming" id="body-${uid}"></div>
+    <div class="msg-ai-footer" id="footer-${uid}">
+      <button class="stop-btn" id="stop-${uid}" title="Stop">◼ Stop</button>
+      <button class="copy-btn" id="copy-${uid}" title="Copy">⧉ Copy</button>
+    </div>`;
 
   wrapper.appendChild(bubble);
   messagesContainer.appendChild(wrapper);
@@ -500,12 +555,14 @@ function addAiBubble(label) {
   const spinnerEl = bubble.querySelector('.msg-spinner');
   const stopBtnEl = bubble.querySelector(`#stop-${uid}`);
   const copyBtnEl = bubble.querySelector(`#copy-${uid}`);
+  const footerEl  = bubble.querySelector(`#footer-${uid}`);
 
   // rawEl: hidden element that accumulates raw text during streaming
   const rawEl = document.createElement('div');
   rawEl.style.display = 'none';
   rawEl._raw = '';
   rawEl._spinnerEl = spinnerEl;
+  rawEl._footerEl = footerEl;
   bubble.appendChild(rawEl);
 
   copyBtnEl.addEventListener('click', () => {
@@ -519,25 +576,27 @@ function addAiBubble(label) {
     if (abortController) { abortController.abort(); abortController = null; }
   });
 
-  return { bodyEl, rawEl, stopBtnEl };
+  return { bodyEl, rawEl, stopBtnEl, copyBtnEl };
 }
 
 // ── STREAM RESPONSE ───────────────────────────────────────────────────────────
-async function streamResponse(bodyEl, rawEl, stopBtnEl) {
+async function streamResponse(bodyEl, rawEl, stopBtnEl, copyBtnEl) {
   const settings = await getSettings();
   if (!settings) {
-    finaliseError(bodyEl, rawEl, stopBtnEl, 'Please configure your LLM in settings (⚙).');
+    finaliseError(bodyEl, rawEl, stopBtnEl, copyBtnEl, 'Please configure your LLM in settings (⚙).');
     return;
   }
   const { provider, apiKey, model, endpoint } = settings;
   if (provider !== 'ollama' && !apiKey) {
-    finaliseError(bodyEl, rawEl, stopBtnEl, 'No API key set. Open settings (⚙) to add one.');
+    finaliseError(bodyEl, rawEl, stopBtnEl, copyBtnEl, 'No API key set. Open settings (⚙) to add one.');
     return;
   }
 
   abortController = new AbortController();
   sendBtn.disabled = true;
   stopBtnEl.classList.remove('hidden');
+  copyBtnEl.classList.remove('hidden');
+  if (rawEl._footerEl) rawEl._footerEl.classList.remove('hidden');
   const signal = abortController.signal;
 
   // Throttled live preview during streaming (plain text, no full render yet)
@@ -556,7 +615,7 @@ async function streamResponse(bodyEl, rawEl, stopBtnEl) {
     if (provider === 'openai' || provider === 'openai-compatible') {
       await streamOpenAI({ apiKey, model: model || 'gpt-4o', endpoint, signal, appendToken });
     } else if (provider === 'anthropic') {
-      await streamAnthropic({ apiKey, model: model || 'claude-sonnet-4-6', signal, appendToken });
+      await streamAnthropic({ apiKey, model: model || 'claude-sonnet-4-6-20250514', signal, appendToken });
     } else if (provider === 'ollama') {
       await streamOllama({ model: model || 'llama3', endpoint: endpoint || 'http://localhost:11434/api/chat', signal, appendToken });
     }
@@ -568,12 +627,14 @@ async function streamResponse(bodyEl, rawEl, stopBtnEl) {
       rawEl._raw += '\n\n[Stopped]';
       if (rawEl._raw) conversationHistory.push({ role: 'assistant', content: rawEl._raw });
     } else {
-      finaliseError(bodyEl, rawEl, stopBtnEl, `Error: ${err.message}`);
+      finaliseError(bodyEl, rawEl, stopBtnEl, copyBtnEl, `Error: ${err.message}`);
       return;
     }
   } finally {
     bodyEl.classList.remove('streaming');
     stopBtnEl.classList.add('hidden');
+    copyBtnEl.classList.add('hidden');
+    if (rawEl._footerEl) rawEl._footerEl.classList.add('hidden');
     abortController = null;
     sendBtn.disabled = false;
     if (rawEl._spinnerEl) { rawEl._spinnerEl.style.display = 'none'; }
@@ -591,11 +652,13 @@ async function streamResponse(bodyEl, rawEl, stopBtnEl) {
   }
 }
 
-function finaliseError(bodyEl, rawEl, stopBtnEl, msg) {
+function finaliseError(bodyEl, rawEl, stopBtnEl, copyBtnEl, msg) {
   if (rawEl._spinnerEl) { rawEl._spinnerEl.style.display = 'none'; }
   bodyEl.classList.remove('streaming');
   bodyEl.textContent = msg;
   stopBtnEl.classList.add('hidden');
+  copyBtnEl.classList.add('hidden');
+  if (rawEl._footerEl) rawEl._footerEl.classList.add('hidden');
   abortController = null;
   sendBtn.disabled = false;
 }
